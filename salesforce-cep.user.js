@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Salesforce – Buscar CEP (endereço da obra)
 // @namespace    sf-buscar-cep
-// @version      1.0
+// @version      1.1
 // @updateURL    https://raw.githubusercontent.com/DiegoSilva77/automacoes-atc/main/salesforce-cep.user.js
 // @downloadURL  https://raw.githubusercontent.com/DiegoSilva77/automacoes-atc/main/salesforce-cep.user.js
 // @description  Alt+Q: com o formulário do caso em edição, busca o CEP e preenche Endereço da Obra, Número, Bairro, Cidade e UF, sem precisar do Flow Consulta CEP.
@@ -94,11 +94,17 @@
     return partes.join(' ').replace(/\s+/g, ' ').trim();
   }
 
+  // Simula o clique do mouse. Sem o parâmetro "view": com a permissão de consulta externa, o Tampermonkey
+  // roda o script num ambiente "embrulhado" e o navegador recusa esse parâmetro (erro da versão 1.0).
   function clicar(el) {
+    let ok = true;
     for (const tipo of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-      const Ev = tipo.startsWith('pointer') && window.PointerEvent ? window.PointerEvent : MouseEvent;
-      el.dispatchEvent(new Ev(tipo, { bubbles: true, composed: true, cancelable: true, view: window }));
+      try {
+        const Ev = tipo.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+        el.dispatchEvent(new Ev(tipo, { bubbles: true, composed: true, cancelable: true }));
+      } catch (e) { ok = false; }
     }
+    if (!ok) el.click(); // plano B: clique simples
   }
 
   // ---------- Localizar os campos do formulário do caso ----------
