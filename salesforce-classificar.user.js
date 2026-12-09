@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Salesforce – Classificar atendimento GD4
 // @namespace    sf-classificar-gd4
-// @version      2.8
+// @version      2.9
 // @updateURL    https://raw.githubusercontent.com/DiegoSilva77/automacoes-atc/main/salesforce-classificar.user.js
 // @downloadURL  https://raw.githubusercontent.com/DiegoSilva77/automacoes-atc/main/salesforce-classificar.user.js
 // @description  Menu que preenche os campos do Formulário do caso no Salesforce com combinações prontas.
@@ -39,6 +39,9 @@
   const CONTA_FORNECEDOR = { nome: 'FORNECEDOR/PROJETISTA AUTODOC', codigo: '001bJ00000Utpf3' };
   const ORIGEM_AUTOMATICA = { automatico: 'origemPelaRazaoSocial' };
 
+  // Cada item vira uma opção do menu ⚡, dentro do grupo do seu "setor" (Suporte ou Projetos).
+  // Setor novo: é só usar outro nome em setor: '...' que o menu cria o grupo sozinho.
+  // No menu, cada pessoa pode recolher os setores que não usa clicando no título (fica salvo no computador dela).
   // Cada item vira uma opção do menu ⚡. Para criar um caso novo, copie um bloco { ... } inteiro e troque os valores.
   // Nome do campo e opção: exatamente como aparecem na tela (acentos e maiúsculas não importam).
   // A ORDEM IMPORTA: listas que dependem de outras (ex.: Subcategoria) ficam depois delas.
@@ -50,6 +53,7 @@
   //   'Nome do campo': { valor: 'Opção', opcional: true },
   const CASOS = [
     {
+      setor: 'Suporte',
       nome: 'Backup – Restauração',
       campos: {
         'Canal - Atendimento': { valor: 'Chat', soSeVazio: true }, // mantém Chat/Whatsapp se já vier preenchido
@@ -62,6 +66,7 @@
       },
     },
     {
+      setor: 'Suporte',
       nome: 'Alteração de e-mail – Fornecedor',
       campos: {
         'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
@@ -74,6 +79,7 @@
       },
     },
     {
+      setor: 'Suporte',
       nome: 'Abandono',
       campos: {
         'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
@@ -87,6 +93,7 @@
       },
     },
     {
+      setor: 'Suporte',
       nome: 'Giro Invertido',
       campos: {
         'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
@@ -96,6 +103,7 @@
       },
     },
     {
+      setor: 'Suporte',
       nome: 'Redefinição de senha',
       campos: {
         'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
@@ -108,6 +116,7 @@
       },
     },
     {
+      setor: 'Suporte',
       nome: 'Dúvida – Duplicar colaborador',
       campos: {
         'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
@@ -117,6 +126,22 @@
         'Subcategoria - GD4': 'Duplicar colaborador',
         'Analista - N1': ANALISTA_LOGADO,
         'Obra Associada': 'NÃO SE APLICA',
+      },
+    },
+    {
+      // Setor Projetos (NextGen). Tipo de Solicitação e Formulário - Produto vêm primeiro:
+      // os campos "- Projetos" só aparecem depois que o Formulário - Produto é escolhido.
+      setor: 'Projetos',
+      nome: 'Dúvida de login (Plataforma)',
+      campos: {
+        'Tipo de Solicitação': 'PROJETOS',
+        'Formulário - Produto': 'PROJETOS - NEXTGEN',
+        'Canal - Atendimento': { valor: 'Whatsapp', soSeVazio: true }, // mantém o que já vier preenchido
+        'Módulo - Projetos': 'Login',
+        'Origem - Projetos': ORIGEM_AUTOMATICA, // Fornecedores ou Construtores, pela razão social
+        'Categoria': 'Dúvida',
+        'Subcategoria - Projetos': 'Plataforma',
+        'Analista - N1': ANALISTA_LOGADO,
       },
     },
   ];
@@ -486,6 +511,10 @@
 
   // ---------- Nome do analista (guardado neste computador) ----------
   const CHAVE_NOME = 'sfClassificar.meuNome';
+  // Setores recolhidos no menu ⚡ (cada pessoa escolhe os seus; fica salvo neste computador)
+  const CHAVE_SETORES = 'sfClassificar.setoresFechados';
+  const lerSetoresFechados = () => { try { return JSON.parse(localStorage.getItem(CHAVE_SETORES) || '[]'); } catch (e) { return []; } };
+  const salvarSetoresFechados = (l) => { try { localStorage.setItem(CHAVE_SETORES, JSON.stringify(l)); } catch (e) { /* sem acesso: não lembra */ } };
   const lerNomeSalvo = () => { try { return localStorage.getItem(CHAVE_NOME) || ''; } catch (e) { return ''; } };
   const salvarNome = (n) => { try { n ? localStorage.setItem(CHAVE_NOME, n) : localStorage.removeItem(CHAVE_NOME); } catch (e) { /* sem acesso: pergunta de novo da próxima vez */ } };
 
@@ -616,8 +645,12 @@
           let valor = typeof config === 'object' ? config.valor : config;
           const soSeVazio = typeof config === 'object' && !!config.soSeVazio;
           const opcional = typeof config === 'object' && !!config.opcional;
+          // Campos que só aparecem depois de outro ser escolhido (ex.: Módulo - Projetos depois do
+          // Formulário - Produto): espera até 4 s. Campos opcionais não esperam.
+          let campo = acharCampo(rotulo, { soVisivel: false });
+          if (!campo && !opcional) campo = await esperar(() => acharCampo(rotulo, { soVisivel: false }), 4000, 100);
           let extra = null;
-          if (config && config.automatico) {
+          if (campo && config && config.automatico) {
             extra = await AUTOMATICOS[config.automatico](rotulo);
             valor = extra.valor;
             if (valor === null) {
@@ -625,7 +658,6 @@
               continue;
             }
           }
-          const campo = acharCampo(rotulo, { soVisivel: false });
           const ehLista = campo && campo.tagName === 'BUTTON';
           const atual = campo ? (ehLista ? textoLista(campo) : selecionado(campo)) : '';
           let resultado;
@@ -900,6 +932,7 @@
     Object.assign(menu.style, {
       display: 'none', flexDirection: 'column', position: 'absolute', right: '0', bottom: '52px',
       minWidth: '250px', background: '#fff', borderRadius: '8px', padding: '6px 0',
+      maxHeight: 'calc(100vh - 140px)', overflowY: 'auto',
       boxShadow: '0 6px 24px rgba(0,0,0,.25)', border: '1px solid #dddbda',
     });
     const titulo = document.createElement('div');
@@ -909,19 +942,55 @@
       textTransform: 'uppercase', letterSpacing: '.04em', borderBottom: '1px solid #eee', marginBottom: '4px',
     });
     menu.appendChild(titulo);
-    for (const caso of CASOS) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.setAttribute('role', 'menuitem');
-      item.textContent = caso.nome;
-      Object.assign(item.style, {
-        background: 'none', border: 'none', textAlign: 'left', padding: '9px 14px', cursor: 'pointer',
-        color: '#181818', font: 'inherit', whiteSpace: 'nowrap',
+    // Agrupa por setor, na ordem em que os setores aparecem na lista CASOS
+    // Agrupa por setor, na ordem em que os setores aparecem na lista CASOS.
+    // Clicar no título do setor recolhe/mostra o grupo; a escolha fica salva neste computador.
+    const setores = [...new Set(CASOS.map((c) => c.setor || 'Suporte'))];
+    const fechados = lerSetoresFechados();
+    for (const setor of setores) {
+      const casosDoSetor = CASOS.filter((c) => (c.setor || 'Suporte') === setor);
+      const cab = document.createElement('button');
+      cab.type = 'button';
+      cab.className = 'sf-auto-setor';
+      cab.setAttribute('aria-expanded', 'true');
+      Object.assign(cab.style, {
+        display: 'flex', alignItems: 'center', gap: '6px', width: '100%', background: 'none', border: 'none',
+        padding: '8px 14px 4px', color: AZUL, font: '700 11px system-ui, sans-serif', textAlign: 'left',
+        textTransform: 'uppercase', letterSpacing: '.05em', cursor: 'pointer',
       });
-      item.addEventListener('mouseenter', () => { item.style.background = '#f3f6fd'; });
-      item.addEventListener('mouseleave', () => { item.style.background = 'none'; });
-      item.addEventListener('click', () => { abrirMenu(false); executar(caso); });
-      menu.appendChild(item);
+      if (setor !== setores[0]) Object.assign(cab.style, { borderTop: '1px solid #eee', marginTop: '4px' });
+      const grupo = document.createElement('div');
+      Object.assign(grupo.style, { display: 'flex', flexDirection: 'column' });
+      const desenhar = (aberto) => {
+        grupo.style.display = aberto ? 'flex' : 'none';
+        cab.setAttribute('aria-expanded', String(aberto));
+        cab.textContent = `${aberto ? '▾' : '▸'} ${setor}` + (aberto ? '' : `  (${casosDoSetor.length})`);
+        cab.title = aberto ? `Esconder as automações de ${setor}` : `Mostrar as automações de ${setor}`;
+        cab.style.color = aberto ? AZUL : '#706e6b';
+      };
+      desenhar(!fechados.includes(setor));
+      cab.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const abrir = grupo.style.display === 'none';
+        desenhar(abrir);
+        const lista = lerSetoresFechados().filter((s) => s !== setor);
+        salvarSetoresFechados(abrir ? lista : lista.concat(setor));
+      });
+      menu.append(cab, grupo);
+      for (const caso of casosDoSetor) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitem');
+        item.textContent = caso.nome;
+        Object.assign(item.style, {
+          background: 'none', border: 'none', textAlign: 'left', padding: '8px 14px 8px 24px', cursor: 'pointer',
+          color: '#181818', font: 'inherit', whiteSpace: 'nowrap',
+        });
+        item.addEventListener('mouseenter', () => { item.style.background = '#f3f6fd'; });
+        item.addEventListener('mouseleave', () => { item.style.background = 'none'; });
+        item.addEventListener('click', () => { abrirMenu(false); executar(caso); });
+        grupo.appendChild(item);
+      }
     }
 
     // Rodapé: trocar o nome do analista guardado neste computador
